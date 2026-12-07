@@ -19,6 +19,7 @@
   'use strict';
 
   var PASTA_PAINEL = 'painel/';
+  var VERSAO_APP = document.currentScript ? new URL(document.currentScript.src).searchParams.get('v') : null;
   var FONTES = { registros: 'dados/registros.json' };
   var OPCIONAIS = {};
   var ARQUIVO_PARAMS = 'dados/params.json';
@@ -342,10 +343,16 @@
   };
 
   function endereco(caminho) { return new URL(caminho, document.baseURI).href; }
-  function enderecoPainel(nome) { return new URL(nome, endereco(PASTA_PAINEL)).href; }
+  function enderecoPainel(nome) {
+    var url = new URL(nome, endereco(PASTA_PAINEL));
+    if (VERSAO_APP && url.origin === location.origin) url.searchParams.set('v', VERSAO_APP);
+    return url.href;
+  }
 
   function lerTexto(caminho) {
-    return fetch(endereco(caminho), {cache: 'no-cache'}).then(function (r) {
+    var url = new URL(endereco(caminho));
+    if (VERSAO_APP && url.origin === location.origin) url.searchParams.set('v', VERSAO_APP);
+    return fetch(url, {cache: 'no-cache'}).then(function (r) {
       if (!r.ok) throw new Error(caminho + ': ' + r.status);
       return r.text();
     });
@@ -472,6 +479,12 @@
     }).then(function () {
       iniciado = true;
       atualizar(true);
+      if (typeof window.mk6Acesso.acompanhar === 'function') {
+        window.mk6Acesso.acompanhar(function (registros) {
+          fontes.registros = {status: 'ok', data: registros};
+          atualizar(false);
+        });
+      }
       ultimaLargura = raiz.clientWidth;
       window.addEventListener('resize', function () {
         clearTimeout(esperaResize);
