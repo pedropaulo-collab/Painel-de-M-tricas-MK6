@@ -22,7 +22,10 @@
   const buttonStrip=(field,entries,active)=>'<div class="tabs no-print">'+entries.map(([k,label])=>'<button data-field="'+field+'" data-key="'+esc(k)+'" aria-pressed="'+(k===active)+'">'+esc(label)+'</button>').join('')+'</div>';
   const dated=rows=>rows.map(r=>({...r,ganho:dia(r.data),proxima:dia(r.proxima_reuniao),vence:dia(r.vencimento)}));
   const change=(a,b)=>a!=null&&b>0?'vs. período anterior '+(a>=b?'+':'')+f(a/b-1,'%'):'';
-  const salesCols=[['Cliente','cliente','txt'],['Data do ganho','ganho','txt'],['Closer','closer','txt'],['Contrato','contrato','$'],['Caixa vinculado','caixa','$']];
+  const salesCols=[['Data do ganho','ganho','txt'],['Closer','closer','txt'],['Vendas','vendas'],['Contrato','contrato','$'],['Caixa vinculado','caixa','$']];
+  function dayFinancial(c, individual) {
+    return c.reports.filter(r=>r.data&&Boolean(r.closer)===individual&&Number.isFinite(r.vendas));
+  }
   function chart(rows,p) {
     const grouped=new Map();
     const kind=p.serie==='atividade'?'n':'$';
@@ -71,7 +74,7 @@
     const metrics=profileIndicators.map(pair=>Object.fromEntries(pair.flatMap(([label,key,kind],index)=>[
       ['label'+index,label],['value'+index,f(closer[key],kind)]
     ])));
-    const profileSales=dated(current.sales.filter(r=>r.closer===name)).sort((a,b)=>b.data.localeCompare(a.data));
+    const profileSales=dated(dayFinancial(current,true).filter(r=>r.closer===name&&r.vendas>0)).sort((a,b)=>b.data.localeCompare(a.data));
     const products=dimensions(current.ranged.filter(r=>r.closer===name),'produto');
     const metricColumns=[['Indicador','label0','txt'],['Resultado','value0','txt'],['Indicador','label1','txt'],['Resultado','value1','txt']];
     const ownSalesCols=salesCols.filter(([,key])=>key!=='closer');
@@ -112,7 +115,8 @@
     const operations=[['Reagendamentos','reagendamentos'],['Cancelamentos','cancelamentos'],['Transferências','transferencias']];
     const ccols=[['Closer','nome','txt'],['Reuniões','reunioes'],['R2 no corte','r2'],['Propostas','apresentadas'],['Vendas','vendas'],['Contrato','contrato','$'],['Caixa coletado','caixa','$'],['Vendas ÷ reuniões','conversao','%']];
     const sellers=p.closer?v.performers:[...v.performers,{...s,nome:'TOTAL'}];
-    const granular=dated(c.sales).sort((a,b)=>b.data.localeCompare(a.data));
+    const granular=dated(dayFinancial(c,true).filter(r=>r.vendas>0)).sort((a,b)=>b.data.localeCompare(a.data));
+    const chartRows=dayFinancial(c,Boolean(p.closer));
     const breakdown=c.ranged.filter(r=>r.tipo==='motivo');
     const ops=grid(s,operations)+(breakdown.length?miniTable('Motivos de perda',[['Motivo','nome','txt'],['Perdas','quantidade']],breakdown):'');
     const profiles=v.performers.map(closer=>profile(closer,p,c)).join('')||empty('Sem dados individuais para este recorte.');
@@ -129,10 +133,10 @@
       section('closers','02','Vendas e caixa por closer','Reuniões, R2, propostas, vendas e conversão.',table(ccols,sellers,{select:true,heat:true,average:s})+
         '<p class="coverage">'+esc(r2Explanation)+'</p>'+
         (p.closer?'<button class="no-print" data-select-closer="">Voltar ao consolidado</button>':''))+
-      section('vendas','03','Vendas fechadas','Relação de vendas pela data do ganho.',table(salesCols,granular))+
+      section('vendas','03','Vendas fechadas','Totais por dia de ganho e por closer, sem dados de clientes.',table(salesCols,granular))+
       section('produtos','04','Produtos vendidos','Volume, contrato e caixa por produto.',table(productColumns,dimensions(c.ranged,'produto')))+
       section('canais','05','Vendas por canal de origem','Atribuição das vendas ganhas por canal.',table([['Canal','nome','txt'],...moneyColumns],dimensions(c.ranged,'canal')))+
-      section('evolucao','06','Contrato por dia','Valor contratado pela data do ganho.',buttonStrip('agrupamento',[['dia','Dia'],['semana','Semana'],['mes','Mês']],p.agrupamento)+chart(c.sales,{...p,serie:'contrato'}))+
+      section('evolucao','06','Contrato por dia','Valor contratado pela data do ganho.',buttonStrip('agrupamento',[['dia','Dia'],['semana','Semana'],['mes','Mês']],p.agrupamento)+chart(chartRows,{...p,serie:'contrato'}))+
       section('fichas','07','Performance individual por vendedor','Indicadores, vendas conferidas, produtos e R2 de cada closer.',profiles)+
       section('criterios','08','Como ler os números','Critérios do relatório de vendas.', '<p>Agendamentos contam pelo dia da marcação. Reuniões realizadas e propostas apresentadas contam pelo dia da reunião. Vendas contam pela data do ganho. O caixa coletado está vinculado às vendas ganhas no período.</p><p>N/D indica falta de dados para calcular a métrica no recorte.</p>');
   }
