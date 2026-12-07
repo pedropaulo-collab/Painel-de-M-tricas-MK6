@@ -108,7 +108,7 @@
       ['Reuniões ÷ agendamentos','taxa_comparecimento','%'],['Tempo médio de fechamento (dias)','dias_fechamento'],
       ['Vendas perdidas','perdas']
     ];
-    const attendance=[['Comparecimento com desfecho','taxa_desfecho','%'],['Taxa de no-show com desfecho','taxa_no_show','%'],['No-shows','no_shows'],['Reuniões sem status','sem_status']];
+    const attendance=[['Comparecimento com desfecho','taxa_desfecho','%'],['Taxa de no-show com desfecho','taxa_no_show','%'],['No-shows','no_shows'],['Sem desfecho após o término previsto','sem_status']];
     const operations=[['Reagendamentos','reagendamentos'],['Cancelamentos','cancelamentos'],['Transferências','transferencias']];
     const ccols=[['Closer','nome','txt'],['Reuniões','reunioes'],['R2 no corte','r2'],['Propostas','apresentadas'],['Vendas','vendas'],['Contrato','contrato','$'],['Caixa coletado','caixa','$'],['Vendas ÷ reuniões','conversao','%']];
     const sellers=p.closer?v.performers:[...v.performers,{...s,nome:'TOTAL'}];
@@ -116,7 +116,7 @@
     const breakdown=c.ranged.filter(r=>r.tipo==='motivo');
     const ops=grid(s,operations)+(breakdown.length?miniTable('Motivos de perda',[['Motivo','nome','txt'],['Perdas','quantidade']],breakdown):'');
     const profiles=v.performers.map(closer=>profile(closer,p,c)).join('')||empty('Sem dados individuais para este recorte.');
-    const comparison='As reuniões sem status ficam fora do denominador das taxas com desfecho.';
+    const comparison='As taxas com desfecho excluem reuniões sem status. A contagem de pendências inclui somente reuniões com horário de término conferido e já passado; não inclui reuniões futuras, em curso ou sem confirmação de horário.';
     const stock=c.ranged.filter(r=>r.tipo==='estoque'&&r.nome==='Segunda reunião'&&r.data===p.fim);
     const r2Explanation='R2 é o estoque da coluna Segunda reunião do funil Vendas na data de corte.'+
       (p.closer&&s.r2==null?' O CRM não informou esse estoque para o closer.':
