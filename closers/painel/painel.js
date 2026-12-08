@@ -104,7 +104,7 @@
       ['Caixa coletado','caixa','$',change(s.caixa,v.previous.caixa)],['Saldo a receber','saldo','$'],
       ['Ticket médio de contrato','ticket','$'],['Ticket médio de caixa','ticket_caixa','$'],['% recebido em caixa','pct_caixa','%']
     ];
-    const funnel=[['Leads no funil Vendas','oportunidades'],['Agendamentos','agendadas'],['Reuniões realizadas','reunioes'],['Propostas apresentadas','apresentadas'],['Vendas fechadas','vendas'],['Novos clientes','novos_clientes']];
+    const funnel=[['Leads recebidos','oportunidades'],['Agendamentos','agendadas'],['Reuniões realizadas','reunioes'],['Propostas apresentadas','apresentadas'],['Vendas fechadas','vendas'],['Novos clientes','novos_clientes']];
     const rates=[
       ['Vendas ÷ reuniões','conversao','%'],['Vendas ÷ propostas','taxa_apresentada','%'],
       ['Propostas ÷ reuniões','taxa_apresentacao','%'],['Vendas ÷ leads do funil','taxa_global','%'],['Agendamentos ÷ leads do funil','taxa_agendamento','%'],['Vendas ÷ agendamentos','taxa_agendamento_venda','%'],

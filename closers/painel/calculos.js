@@ -30,7 +30,7 @@
     return aggs.filter(r=>Number.isFinite(r[key])).sort((a,b)=>gap(b.inicio||b.data,b.fim||b.data)-gap(a.inicio||a.data,a.fim||a.data))
       .reduce((list,r)=>{
         const start=r.inicio||r.data,end=r.fim||r.data;
-        if (!list.some(x=>x.closer===r.closer && x.funil===r.funil && (x.inicio||x.data)<=end && (x.fim||x.data)>=start)) list.push(r);
+        if (!list.some(x=>x.closer===r.closer && (x.funil===r.funil || x.funil==='Todos os funis' || r.funil==='Todos os funis') && (x.inicio||x.data)<=end && (x.fim||x.data)>=start)) list.push(r);
         return list;
       },[]);
   }
@@ -120,7 +120,7 @@
     const dates=rows.flatMap(r=>[r.data,r.inicio,r.fim].filter(Boolean)).sort();
     const latest=dates.at(-1)||new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format();
     const p={...params,inicio:params.inicio||latest.slice(0,7)+'-01',fim:params.fim||latest};
-    const modes=unique(rows.filter(r=>r.tipo!=='config').map(r=>r.funil));
+    const modes=unique(rows.filter(r=>r.tipo!=='config' && r.funil!=='Todos os funis').map(r=>r.funil));
     const names=unique(rows.filter(r=>r.tipo!=='config').map(r=>r.closer));
     const periods=unique(rows.filter(r=>r.tipo==='periodo'&&r.inicio&&r.fim).map(r=>r.inicio+'_'+r.fim)).reverse();
     if(!validDates(p)) return {p,invalid:true,names,modes,periods,latest};
