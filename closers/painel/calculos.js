@@ -120,7 +120,10 @@
     const dates=rows.flatMap(r=>[r.data,r.inicio,r.fim].filter(Boolean)).sort();
     const latest=dates.at(-1)||new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format();
     const p={...params,inicio:params.inicio||latest.slice(0,7)+'-01',fim:params.fim||latest};
-    const modes=unique(rows.filter(r=>r.tipo!=='config' && r.funil!=='Todos os funis').map(r=>r.funil));
+    const modeTypes=new Set(['periodo','venda','caixa']);
+    const modes=validDates(p)?unique(rows.filter(r=>modeTypes.has(r.tipo)&&r.funil!=='Todos os funis'&&byRange(r,p.inicio,p.fim)).map(r=>r.funil)):[];
+    // Um funil histórico não deve apresentar zero num período sem dados desse funil.
+    if(p.funil&&!modes.includes(p.funil))p.funil='';
     const names=unique(rows.filter(r=>r.tipo!=='config').map(r=>r.closer));
     const periods=unique(rows.filter(r=>r.tipo==='periodo'&&r.inicio&&r.fim).map(r=>r.inicio+'_'+r.fim)).reverse();
     if(!validDates(p)) return {p,invalid:true,names,modes,periods,latest};
