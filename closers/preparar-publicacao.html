@@ -14,6 +14,7 @@
 <p id="status" role="status"></p>
 <label for="output">Base protegida pronta para revisão</label>
 <textarea id="output" rows="5" readonly spellcheck="false"></textarea>
+<button type="button" id="download" disabled>Baixar arquivo protegido</button>
 <script>
 'use strict';
 const text = new TextEncoder(), utf = new TextDecoder();
@@ -23,6 +24,8 @@ const oldKinds = new Set(['periodo','produto','canal','estoque','qualidade','anu
 const isDate = x => typeof x === 'string' && /^\d{4}-\d\d-\d\d$/.test(x) && Number.isFinite(Date.parse(x)) && new Date(x).toISOString().slice(0,10) === x;
 const identity = r => JSON.stringify([r.tipo,r.data??'',r.inicio??'',r.fim??'',r.closer??'',r.funil??'',r.nome??'']);
 const guardedOld = new Set(['tipo','id','data','inicio','fim','closer','funil','nome','quantidade','nota','gasto','impressoes','cliques','leads_meta',...metric,...Array.from({length:8},(_,i)=>'nota_'+(i+1))]);
+const products = new Set(['MK6 Journey','MK6 ATIVAÇÃO','MK6 Tráfego Pago','MK6 Sales Training','Social Selling','Ativação','Journey','Tráfego Pago','Sem classificação']);
+const channels = new Set(['Coldcall','Social Selling','Anúncio','Isca Gratuita','Isca Paga','Live do Instagram','Indicação','Evento','Captação','Sem classificação']);
 const money = new Set(['contrato','caixa','em_negociacao']);
 const bytes = s => Uint8Array.from(atob(s), x=>x.charCodeAt(0));
 const base64 = a => { let s=''; for(let i=0;i<a.length;i+=8192)s+=String.fromCharCode(...a.subarray(i,i+8192)); return btoa(s); };
@@ -36,8 +39,13 @@ async function encodeCut(raw, current, loadedKey) {
  if(!Array.isArray(before) || !before.every(r=>r && oldKinds.has(r.tipo) && Object.entries(r).every(([k,v])=>guardedOld.has(k) && (v==null || typeof v==='string' || (typeof v==='number'&&Number.isFinite(v)))))) throw Error('A base atual contém um registro fora do formato agregado. Nada foi alterado.');
  if(!Array.isArray(raw)||!raw.length||raw.length>155) throw Error('Envie entre 1 e 155 linhas agregadas verificadas.');
  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date());
- const updates=new Map(), touches=new Map();
+ const updates=new Map(), touches=new Map(), dims=[];
  for(const entry of raw){
+   if(entry && ['produto','canal'].includes(entry.tipo)){
+      const supported=entry.tipo==='produto'?products:channels;
+      if(!isDate(entry.data)||entry.data>today||entry.funil!=='Todos os funis'||!names.has(entry.closer)||!entry.closer||!supported.has(entry.nome)||Object.keys(entry).some(k=>!['tipo','data','funil','closer','nome','vendas','contrato','caixa'].includes(k))||!Number.isSafeInteger(entry.vendas)||entry.vendas<0||!['contrato','caixa'].every(k=>typeof entry[k]==='number'&&Number.isFinite(entry[k])&&entry[k]>=0)) throw Error('Dimensão ou categoria fora das métricas autorizadas.');
+      dims.push(entry);continue;
+   }
    if(!entry || entry.tipo!=='periodo' || !isDate(entry.data) || entry.data>today || entry.funil!=='Todos os funis' || !names.has(entry.closer??'')) throw Error('Registro fora do recorte diário ou closer não permitido.');
    const {data,funil,closer=''}=entry;
    const out={tipo:'periodo',data,funil,...(closer?{closer}:{})};
@@ -54,11 +62,26 @@ async function encodeCut(raw, current, loadedKey) {
    touches.get(data).add(closer);
  }
  for(const closers of touches.values())if(closers.size!==names.size)throw Error('Cada dia deve ter o consolidado e os quatro closers.');
+ const dimKeys=new Set();
+ for(const d of dims){
+   if(!touches.has(d.data)||dimKeys.has(identity(d)))throw Error('Recorte de produto/canal incompleto ou duplicado.');
+   dimKeys.add(identity(d));
+ }
+ // Complete dimension records are mandatory for touched days with wins.
+ for(const e of updates.values()){
+   if(!e.closer) continue;
+   for(const tipo of ['produto','canal']){
+      const subset=dims.filter(row=>row.tipo===tipo&&row.data===e.data&&row.closer===e.closer);
+      for(const k of ['vendas','contrato','caixa']){
+        if(Math.round(subset.reduce((a,row)=>a+row[k],0)*100)!==Math.round(e[k]*100)) throw Error('Produto/canal não confere com os ganhos do dia.');
+      }
+   }
+ }
  for(const row of before) {
-   if(row.tipo==='periodo' && !row.data && row.inicio && row.fim && row.funil==='Todos os funis' && [...touches.keys()].some(d=>row.inicio<=d&&d<=row.fim)) throw Error('Há um consolidado antigo sobreposto ao recorte. Não foi gerada uma base que pudesse duplicar os totais.');
+   if(['periodo','produto','canal'].includes(row.tipo) && !row.data && row.inicio && row.fim && row.funil==='Todos os funis' && [...touches.keys()].some(d=>row.inicio<=d&&d<=row.fim)) throw Error('Há um consolidado antigo sobreposto ao recorte. Não foi gerada uma base que pudesse duplicar os totais.');
  }
  const used=new Set();
- const merged=before.map(previous=>{
+ const merged=before.filter(r=>!(['produto','canal'].includes(r.tipo)&&r.funil==='Todos os funis'&&touches.has(r.data))).map(previous=>{
    const k=identity(previous), patch=updates.get(k);
    if(!patch)return previous;
    if(used.has(k))throw Error('A base atual já tem uma linha duplicada nesse recorte.');
@@ -66,17 +89,26 @@ async function encodeCut(raw, current, loadedKey) {
    return {...previous,...patch};
  });
  for(const [k,row] of updates)if(!used.has(k))merged.push(row);
+ merged.push(...dims);
  const result=JSON.stringify(merged);
  if(result===JSON.stringify(before))return {unchanged:true};
  const iv=crypto.getRandomValues(new Uint8Array(12));
  const sealed={iv:base64(iv),content:base64(new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},aes,text.encode(result))))};
  if(await decrypt(sealed)!==result)throw Error('A verificação da base protegida falhou.');
- return {sealed,days:[...touches.keys()].sort(),changed:updates.size};
+ const latest=[...touches.keys()].sort().at(-1), period=latest.slice(0,7);
+ const totals={};
+ for(const row of merged) if(row.tipo==='periodo' && row.data?.startsWith(period)&&row.data<=latest&&row.funil==='Todos os funis'){
+   const a=totals[row.closer||'Consolidado']??={reunioes:0,pitches:0,vendas:0,contrato:0,caixa:0};
+   for(const k of Object.keys(a))a[k]=Math.round((a[k]+(row[k]||0))*100)/100;
+ }
+ return {sealed,days:[...touches.keys()].sort(),changed:updates.size,totals};
 }
 if(typeof document!=='undefined') {
  const input=document.getElementById('patch'), status=document.getElementById('status'), out=document.getElementById('output'), button=document.getElementById('prepare');
+ const download=document.getElementById('download');
+ download.onclick=()=>{const url=URL.createObjectURL(new Blob([out.value],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='registros-protegidos-mk6.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
  button.onclick=async ()=>{
-   button.disabled=true;out.value='';status.textContent='Validando a base…';
+   button.disabled=true;download.disabled=true;out.value='';status.textContent='Validando a base…';
    try{
      const current=await fetch('dados/registros.enc.json',{cache:'no-store',credentials:'omit'});
      if(!current.ok)throw Error('Não consegui ler a base atual. Nada foi atualizado.');
@@ -84,8 +116,8 @@ if(typeof document!=='undefined') {
      const r=await encodeCut(JSON.parse(input.value),existing,localStorage.getItem('mk6-closers-acesso-v1')||'');
      if(r.unchanged){status.textContent='Sem alterações. Não é necessário republicar.';return;}
      out.value=JSON.stringify(r.sealed)+'\n';
-     input.value='';
-     status.textContent='Base protegida verificada. Dias: '+r.days.join(', ')+'. Linhas do recorte: '+r.changed+'. Aguardando publicação.';
+     input.value='';download.disabled=false;
+     status.textContent='Base protegida verificada. Dias: '+r.days.join(', ')+'. Linhas do recorte: '+r.changed+'. Aguardando publicação. Total do mês: '+JSON.stringify(r.totals);
    }catch(e){status.textContent=e instanceof SyntaxError?'JSON inválido. Nada foi atualizado.':e.message;}
    finally{button.disabled=false;}
  };
