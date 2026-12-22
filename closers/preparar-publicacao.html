@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Preparar publicação · Closers MK6</title>
+<style>body{margin:2rem auto;padding:0 1rem;max-width:48rem;background:#101419;color:#eef2f6;font:16px system-ui}textarea{display:block;width:100%;max-width:100%;box-sizing:border-box;margin:.5rem 0 1rem;font:14px monospace}button{padding:.6rem}a{color:#9bd3ff}</style>
+<h1>Preparar publicação do painel</h1>
+<p>Ferramenta de manutenção. Usa a chave do painel já autorizada neste navegador e gera somente o arquivo criptografado. Não publica nem envia os dados inseridos.</p>
+<p><a href="./">Abrir painel de Closers</a></p>
+<label for="patch">Métricas agregadas verificadas (JSON)</label>
+<textarea id="patch" rows="11" autocomplete="off" spellcheck="false"></textarea>
+<button type="button" id="prepare">Gerar base protegida</button>
+<p id="status" role="status"></p>
+<label for="output">Base protegida pronta para revisão</label>
+<textarea id="output" rows="5" readonly spellcheck="false"></textarea>
+<script>
+'use strict';
+const text = new TextEncoder(), utf = new TextDecoder();
+const metric = new Set('oportunidades agendadas reunioes qualificadas pitches apresentadas enviadas vendas novos_clientes no_shows sem_status reagendamentos cancelamentos transferencias perdas followups pendentes tarefas tarefas_concluidas contatos novos_contatos reunioes_dia r2 dias_fechamento contrato caixa abertas em_negociacao paradas atrasadas'.split(' '));
+const names = new Set(['','Pedro Paulo','Gabriel Duarte','David Guimarães','Gregory Allan']);
+const oldKinds = new Set(['periodo','produto','canal','estoque','qualidade','anuncio']);
+const isDate = x => typeof x === 'string' && /^\d{4}-\d\d-\d\d$/.test(x) && Number.isFinite(Date.parse(x)) && new Date(x).toISOString().slice(0,10) === x;
+const identity = r => JSON.stringify([r.tipo,r.data??'',r.inicio??'',r.fim??'',r.closer??'',r.funil??'',r.nome??'']);
+const guardedOld = new Set(['tipo','id','data','inicio','fim','closer','funil','nome','quantidade','nota','gasto','impressoes','cliques','leads_meta',...metric,...Array.from({length:8},(_,i)=>'nota_'+(i+1))]);
+const money = new Set(['contrato','caixa','em_negociacao']);
+const bytes = s => Uint8Array.from(atob(s), x=>x.charCodeAt(0));
+const base64 = a => { let s=''; for(let i=0;i<a.length;i+=8192)s+=String.fromCharCode(...a.subarray(i,i+8192)); return btoa(s); };
+async function encodeCut(raw, current, loadedKey) {
+ const keyText = loadedKey.replace(/[\s-]/g,'').toLowerCase();
+ if(!/^[a-f\d]{32}$/.test(keyText)) throw Error('Abra o painel com a chave e marque Lembrar neste navegador.');
+ const aes = await crypto.subtle.importKey('raw',Uint8Array.from(keyText.match(/../g),v=>parseInt(v,16)),'AES-GCM',false,['encrypt','decrypt']);
+ const decrypt = async data => utf.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes(data.iv)},aes,bytes(data.content)));
+ let before;
+ try { before = JSON.parse(await decrypt(current)); } catch { throw Error('O painel não reconheceu a chave salva. Entre novamente pelo painel.'); }
+ if(!Array.isArray(before) || !before.every(r=>r && oldKinds.has(r.tipo) && Object.entries(r).every(([k,v])=>guardedOld.has(k) && (v==null || typeof v==='string' || (typeof v==='number'&&Number.isFinite(v)))))) throw Error('A base atual contém um registro fora do formato agregado. Nada foi alterado.');
+ if(!Array.isArray(raw)||!raw.length||raw.length>155) throw Error('Envie entre 1 e 155 linhas agregadas verificadas.');
+ const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date());
+ const updates=new Map(), touches=new Map();
+ for(const entry of raw){
+   if(!entry || entry.tipo!=='periodo' || !isDate(entry.data) || entry.data>today || entry.funil!=='Todos os funis' || !names.has(entry.closer??'')) throw Error('Registro fora do recorte diário ou closer não permitido.');
+   const {data,funil,closer=''}=entry;
+   const out={tipo:'periodo',data,funil,...(closer?{closer}:{})};
+   for(const [k,v] of Object.entries(entry)){
+     if(['tipo','data','funil','closer'].includes(k)) continue;
+     if(!metric.has(k) || typeof v!=='number' || !Number.isFinite(v) || v<0 || (!money.has(k)&&k!=='dias_fechamento'&&!Number.isSafeInteger(v))) throw Error('Campo ou valor fora do formato de métricas agregadas.');
+     out[k]=v;
+   }
+   if(!['reunioes','pitches','vendas','contrato','caixa'].every(k=>Object.hasOwn(out,k))) throw Error('Um registro não tem todos os indicadores mínimos verificados.');
+   const k=identity(out);
+   if(updates.has(k)) throw Error('O recorte tem linhas duplicadas.');
+   updates.set(k,out);
+   if(!touches.has(data))touches.set(data,new Set());
+   touches.get(data).add(closer);
+ }
+ for(const closers of touches.values())if(closers.size!==names.size)throw Error('Cada dia deve ter o consolidado e os quatro closers.');
+ for(const row of before) {
+   if(row.tipo==='periodo' && !row.data && row.inicio && row.fim && row.funil==='Todos os funis' && [...touches.keys()].some(d=>row.inicio<=d&&d<=row.fim)) throw Error('Há um consolidado antigo sobreposto ao recorte. Não foi gerada uma base que pudesse duplicar os totais.');
+ }
+ const used=new Set();
+ const merged=before.map(previous=>{
+   const k=identity(previous), patch=updates.get(k);
+   if(!patch)return previous;
+   if(used.has(k))throw Error('A base atual já tem uma linha duplicada nesse recorte.');
+   used.add(k);
+   return {...previous,...patch};
+ });
+ for(const [k,row] of updates)if(!used.has(k))merged.push(row);
+ const result=JSON.stringify(merged);
+ if(result===JSON.stringify(before))return {unchanged:true};
+ const iv=crypto.getRandomValues(new Uint8Array(12));
+ const sealed={iv:base64(iv),content:base64(new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},aes,text.encode(result))))};
+ if(await decrypt(sealed)!==result)throw Error('A verificação da base protegida falhou.');
+ return {sealed,days:[...touches.keys()].sort(),changed:updates.size};
+}
+if(typeof document!=='undefined') {
+ const input=document.getElementById('patch'), status=document.getElementById('status'), out=document.getElementById('output'), button=document.getElementById('prepare');
+ button.onclick=async ()=>{
+   button.disabled=true;out.value='';status.textContent='Validando a base…';
+   try{
+     const current=await fetch('dados/registros.enc.json',{cache:'no-store',credentials:'omit'});
+     if(!current.ok)throw Error('Não consegui ler a base atual. Nada foi atualizado.');
+     const existing=await current.json();
+     const r=await encodeCut(JSON.parse(input.value),existing,localStorage.getItem('mk6-closers-acesso-v1')||'');
+     if(r.unchanged){status.textContent='Sem alterações. Não é necessário republicar.';return;}
+     out.value=JSON.stringify(r.sealed)+'\n';
+     input.value='';
+     status.textContent='Base protegida verificada. Dias: '+r.days.join(', ')+'. Linhas do recorte: '+r.changed+'. Aguardando publicação.';
+   }catch(e){status.textContent=e instanceof SyntaxError?'JSON inválido. Nada foi atualizado.':e.message;}
+   finally{button.disabled=false;}
+ };
+}
+</script>
+</html>
