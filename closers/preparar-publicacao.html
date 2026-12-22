@@ -77,11 +77,16 @@ async function encodeCut(raw, current, loadedKey) {
       }
    }
  }
+ const replacedRanges=new Set();
  for(const row of before) {
-   if(['periodo','produto','canal'].includes(row.tipo) && !row.data && row.inicio && row.fim && row.funil==='Todos os funis' && [...touches.keys()].some(d=>row.inicio<=d&&d<=row.fim)) throw Error('Há um consolidado antigo sobreposto ao recorte. Não foi gerada uma base que pudesse duplicar os totais.');
+   if(!['periodo','produto','canal'].includes(row.tipo) || row.data || !row.inicio || !row.fim || row.funil!=='Todos os funis' || ![...touches.keys()].some(d=>row.inicio<=d&&d<=row.fim)) continue;
+   if(!isDate(row.inicio)||!isDate(row.fim)||row.inicio>row.fim||(Date.parse(row.fim)-Date.parse(row.inicio))/86400000>31) throw Error('Intervalo histórico inválido; nada alterado.');
+   const everyDay=Array.from({length:(Date.parse(row.fim)-Date.parse(row.inicio))/86400000+1},(_,i)=>new Date(Date.parse(row.inicio)+i*86400000).toISOString().slice(0,10));
+   if(!everyDay.every(d=>touches.has(d))) throw Error('Há um intervalo anterior que cruza o recorte de '+row.inicio+' a '+row.fim+'. Nada foi alterado.');
+   replacedRanges.add(row);
  }
  const used=new Set();
- const merged=before.filter(r=>!(['produto','canal'].includes(r.tipo)&&r.funil==='Todos os funis'&&touches.has(r.data))).map(previous=>{
+ const merged=before.filter(r=>!replacedRanges.has(r)&&!(['produto','canal'].includes(r.tipo)&&r.funil==='Todos os funis'&&touches.has(r.data))).map(previous=>{
    const k=identity(previous), patch=updates.get(k);
    if(!patch)return previous;
    if(used.has(k))throw Error('A base atual já tem uma linha duplicada nesse recorte.');
